@@ -64,7 +64,7 @@ object SirenManager {
             toneGenerator = ToneGenerator(AudioManager.STREAM_ALARM, 100)
             toneJob = CoroutineScope(Dispatchers.Default).launch {
                 while (isActive) {
-                    runCatching { toneGenerator?.startTone(ToneGenerator.TONE_SUP_ERROR_BEEP, 450) }
+                    runCatching { toneGenerator?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 450) }
                     delay(650L)
                 }
             }
