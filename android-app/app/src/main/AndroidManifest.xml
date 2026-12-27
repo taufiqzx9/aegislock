@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Anti-Theft Overlay & Siren -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -48,7 +49,11 @@
             android:name=".service.LocationTrackingService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Owner-authorized anti-theft protection sync when location permission is pending" />
+        </service>
 
         <!-- Fake Shutdown Black-Screen Stealth Overlay Service -->
         <service

@@ -68,8 +68,8 @@ object AegisApiClient {
         runCatching {
             val conn = (URL("$baseUrl/devices/$deviceId").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 4000
-                readTimeout = 4000
+                connectTimeout = 15000
+                readTimeout = 15000
             }
             conn.inputStream.bufferedReader().use { JSONObject(it.readText()).optJSONObject("device") }
         }.getOrNull()
@@ -79,8 +79,8 @@ object AegisApiClient {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 4000
-            readTimeout = 4000
+            connectTimeout = 15000
+            readTimeout = 15000
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
         }
         OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }

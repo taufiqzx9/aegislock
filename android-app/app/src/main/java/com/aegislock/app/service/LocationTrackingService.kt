@@ -1,20 +1,26 @@
 package com.aegislock.app.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.core.content.ContextCompat
 import com.aegislock.app.AegisApplication
 import com.aegislock.app.network.AegisApiClient
+import com.aegislock.app.security.PairingStore
 import com.aegislock.app.security.SirenManager
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -26,9 +32,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Foreground GPS + Battery Survival Mode service.
- * Periodically reports location & battery to the AegisLock backend and executes
- * remote commands (SIREN_ON, FAKE_SHUTDOWN_ON, SURVIVAL_MODE_ON).
+ * Crash-safe Foreground GPS + Battery Survival Mode service.
+ * Properly checks runtime location permission BEFORE entering location FGS mode
+ * (required on Android 14/15 API 34/35 to prevent SecurityException crashes).
  */
 class LocationTrackingService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
@@ -38,16 +44,46 @@ class LocationTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(101, buildNotification())
+        AegisApiClient.configure(PairingStore.getApiBase(this), PairingStore.getDeviceId(this))
+
+        val notification = buildNotification()
+        val hasLoc = hasLocationPermission()
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgType = if (hasLoc) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    // Do NOT claim location FGS type without runtime location permission
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                } else {
+                    0
+                }
+                if (fgType != 0) startForeground(101, notification, fgType)
+                else startForeground(101, notification)
+            } else {
+                startForeground(101, notification)
+            }
+        } catch (_: Throwable) {
+            // Never crash the app if OEM restricts background FGS start
+            runCatching { startForeground(101, notification) }
+        }
+
         if (loopJob?.isActive != true) {
             loopJob = scope.launch {
                 while (isActive) {
-                    syncOnce()
-                    delay(if (survivalMode) 30_000L else 5_000L)
+                    runCatching { syncOnce() }
+                    delay(if (survivalMode) 25_000L else 4_000L)
                 }
             }
         }
         return START_STICKY
+    }
+
+    private fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
     }
 
     private suspend fun syncOnce() {
@@ -59,18 +95,24 @@ class LocationTrackingService : Service() {
 
             val fakeOff = state.optBoolean("fakeShutdown", false)
             val overlayIntent = Intent(this, FakeShutdownOverlayService::class.java)
-            if (fakeOff) startService(overlayIntent) else stopService(overlayIntent)
+            if (fakeOff && Settings.canDrawOverlays(this)) {
+                runCatching { startService(overlayIntent) }
+            } else if (!fakeOff) {
+                runCatching { stopService(overlayIntent) }
+            }
         }
 
+        if (!hasLocationPermission()) return
+
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+        val battery = runCatching {
+            bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+        }.getOrDefault(50)
 
         runCatching {
             val fused = LocationServices.getFusedLocationProviderClient(this)
-            fused.getCurrentLocation(
-                if (survivalMode) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY,
-                null
-            ).addOnSuccessListener { loc ->
+            val priority = if (survivalMode) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY
+            fused.getCurrentLocation(priority, null).addOnSuccessListener { loc ->
                 if (loc != null) {
                     scope.launch {
                         AegisApiClient.pushTelemetry(
@@ -79,7 +121,7 @@ class LocationTrackingService : Service() {
                             accuracy = loc.accuracy,
                             speed = loc.speed * 3.6f,
                             battery = battery,
-                            networkType = if (survivalMode) "Survival Cell+GPS" else "5G/Wi-Fi",
+                            networkType = if (survivalMode) "Survival Cell+GPS" else "Live Mobile",
                             simPresent = true
                         )
                     }
@@ -88,23 +130,30 @@ class LocationTrackingService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification =
-        Notification.Builder(this, AegisApplication.CHANNEL_PROTECTION)
+    private fun buildNotification(): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, AegisApplication.CHANNEL_PROTECTION)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
             .setContentTitle("AegisLock Protection Active")
-            .setContentText("Anti-theft telemetry & remote commands armed")
+            .setContentText("Connected to AegisLock Command Center")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .build()
+    }
 
     override fun onDestroy() {
         loopJob?.cancel()
+        SirenManager.stopSiren(this)
         super.onDestroy()
     }
 }
 
 /**
- * Draws a stealth black full-screen overlay simulating a powered-off display
- * while keeping location tracking and remote commands alive underneath.
- * Requires SYSTEM_ALERT_WINDOW permission.
+ * Draws a stealth black full-screen overlay simulating a powered-off display.
+ * Checks Settings.canDrawOverlays() safely so it never crashes if permission is missing.
  */
 class FakeShutdownOverlayService : Service() {
     private var overlayView: View? = null
@@ -114,6 +163,10 @@ class FakeShutdownOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -122,13 +175,14 @@ class FakeShutdownOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             layoutType,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            flags,
             PixelFormat.OPAQUE
         ).apply {
             gravity = Gravity.CENTER
@@ -137,16 +191,15 @@ class FakeShutdownOverlayService : Service() {
 
         val view = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
-            setOnLongClickListener {
-                // Hidden owner recovery gesture — in production, opens secure PIN verification Activity
+            setOnClickListener {
+                // Tap screen to exit fake shutdown during testing
                 stopSelf()
-                true
             }
         }
         runCatching {
             windowManager?.addView(view, params)
             overlayView = view
-        }
+        }.onFailure { stopSelf() }
     }
 
     override fun onDestroy() {
