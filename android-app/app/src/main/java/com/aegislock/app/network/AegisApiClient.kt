@@ -30,6 +30,8 @@ object AegisApiClient {
         battery: Int,
         networkType: String,
         simPresent: Boolean,
+        deviceName: String? = null,
+        deviceModel: String? = null,
     ): JSONObject? = withContext(Dispatchers.IO) {
         val body = JSONObject().apply {
             put("lat", lat)
@@ -40,6 +42,8 @@ object AegisApiClient {
             put("networkType", networkType)
             put("simPresent", simPresent)
             put("source", "Android FusedLocation")
+            if (!deviceName.isNullOrBlank()) put("deviceName", deviceName)
+            if (!deviceModel.isNullOrBlank()) put("deviceModel", deviceModel)
         }
         postJson("$baseUrl/devices/$deviceId/telemetry", body)
     }

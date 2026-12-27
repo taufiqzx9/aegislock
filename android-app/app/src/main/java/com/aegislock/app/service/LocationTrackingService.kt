@@ -22,6 +22,7 @@ import com.aegislock.app.AegisApplication
 import com.aegislock.app.network.AegisApiClient
 import com.aegislock.app.security.PairingStore
 import com.aegislock.app.security.SirenManager
+import com.aegislock.app.ui.LostModeActivity
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ class LocationTrackingService : Service() {
     private val scope = CoroutineScope(Dispatchers.Main + Job())
     private var loopJob: Job? = null
     private var survivalMode: Boolean = false
+    private var lastLostMessage: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -73,7 +75,7 @@ class LocationTrackingService : Service() {
             loopJob = scope.launch {
                 while (isActive) {
                     runCatching { syncOnce() }
-                    delay(if (survivalMode) 25_000L else 4_000L)
+                    delay(if (survivalMode) 6_000L else 2_500L)
                 }
             }
         }
@@ -100,6 +102,23 @@ class LocationTrackingService : Service() {
             } else if (!fakeOff) {
                 runCatching { stopService(overlayIntent) }
             }
+
+            // Launch real Lost-Mode full-screen recovery banner when owner pushes a message
+            val lostMsg = state.optString("lostModeMessage", "").trim()
+            val lostContact = state.optString("lostModeContact", "").trim()
+            if (lostMsg.isNotEmpty() && lostMsg != lastLostMessage) {
+                lastLostMessage = lostMsg
+                runCatching {
+                    val lostIntent = Intent(this, LostModeActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(LostModeActivity.EXTRA_MESSAGE, lostMsg)
+                        putExtra(LostModeActivity.EXTRA_CONTACT, lostContact)
+                    }
+                    startActivity(lostIntent)
+                }
+            } else if (lostMsg.isEmpty()) {
+                lastLostMessage = ""
+            }
         }
 
         if (!hasLocationPermission()) return
@@ -108,6 +127,9 @@ class LocationTrackingService : Service() {
         val battery = runCatching {
             bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
         }.getOrDefault(50)
+
+        val realName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} (Live)"
+        val realModel = "Android ${Build.VERSION.RELEASE} · ${Build.MODEL}"
 
         runCatching {
             val fused = LocationServices.getFusedLocationProviderClient(this)
@@ -122,7 +144,9 @@ class LocationTrackingService : Service() {
                             speed = loc.speed * 3.6f,
                             battery = battery,
                             networkType = if (survivalMode) "Survival Cell+GPS" else "Live Mobile",
-                            simPresent = true
+                            simPresent = true,
+                            deviceName = realName,
+                            deviceModel = realModel,
                         )
                     }
                 }

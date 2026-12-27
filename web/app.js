@@ -447,7 +447,7 @@
   }
 
   function renderPhone(dev) {
-    $("simDeviceName").textContent = dev.name;
+    $("simDeviceName").textContent = `${dev.name} · Preview`;
     $("phoneBatBadge").textContent = `${dev.battery}%`;
     $("phoneSimBadge").textContent = dev.simPresent ? dev.networkType : "NO SIM";
     $("screenLock").classList.toggle("hidden", !dev.locked);

@@ -783,6 +783,10 @@ class AegisHandler(BaseHTTPRequestHandler):
                     dev["networkType"] = str(body["networkType"])
                 if "simPresent" in body:
                     dev["simPresent"] = bool(body["simPresent"])
+                if "deviceName" in body and str(body["deviceName"]).strip():
+                    dev["name"] = str(body["deviceName"]).strip()[:45]
+                if "deviceModel" in body and str(body["deviceModel"]).strip():
+                    dev["model"] = str(body["deviceModel"]).strip()[:45]
                 dev["lastSeen"] = now
                 dev["online"] = True
                 save_state(STATE)
