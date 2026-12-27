@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AegisLock</string>
+    <string name="accessibility_desc">Protects your lock screen by detecting unauthorized power-off menus and Quick Settings toggles while the device is locked.</string>
+</resources>

@@ -1,0 +1,19 @@
+# Local runtime databases & caches
+server/data/*.json
+server/data/*.db
+server/data/*.tmp
+__pycache__/
+*.pyc
+
+# Android build outputs & local keys
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.jks
+*.keystore
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/

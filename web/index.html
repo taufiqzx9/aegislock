@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AegisLock v2 — Anti-Theft Platform & Live Command Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">AegisLock <span class="badge-pro">v2.0</span></div>
+          <div class="brand-sub">Consumer Anti-Theft &amp; OEM Firmware Platform</div>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="command" role="tab">Command Center</button>
+        <button class="tab" data-tab="timeline" role="tab">Timeline &amp; Camera <span class="tab-count" id="evtCountBadge">0</span></button>
+        <button class="tab" data-tab="evidence" role="tab">Police Evidence</button>
+        <button class="tab" data-tab="oem" role="tab">OEM &amp; Pitch</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button class="btn-ghost btn-sm" id="audioToggleBtn" title="Toggle siren audio">🔊 Sound On</button>
+        <div class="live-pill" id="connPill">
+          <span class="pulse-dot"></span>
+          <span id="connText">LIVE SYNC</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Fleet Device Switcher Bar -->
+    <div class="fleet-bar">
+      <div class="fleet-left">
+        <span class="fleet-label">PROTECTED FLEET:</span>
+        <div class="fleet-pills" id="fleetPills"></div>
+      </div>
+      <div class="fleet-right">
+        <span class="fleet-stats" id="fleetSummaryText">2 devices · 0 alerts</span>
+        <button class="btn-primary btn-sm" id="btnOpenPairModal">+ Pair New Device</button>
+      </div>
+    </div>
+
+    <!-- Critical Alert Banner -->
+    <div class="alert-banner hidden" id="alertBanner">
+      <div class="alert-banner-content">
+        <span class="alert-dot"></span>
+        <strong id="alertBannerTitle">ACTIVE SECURITY ALERT</strong>
+        <span id="alertBannerText"></span>
+      </div>
+      <button class="btn-banner-action" id="alertBannerBtn">Resolve</button>
+    </div>
+
+    <!-- TAB 1: COMMAND CENTER -->
+    <main class="view active" id="view-command">
+      <div class="split-layout">
+        <section class="command-col">
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Device Shield</div>
+              <div class="kpi-value" id="kpiShield">ARMED</div>
+              <div class="kpi-meta" id="kpiShieldMeta">Power &amp; Quick Settings Locked</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Battery &amp; Survival</div>
+              <div class="kpi-value" id="kpiBattery">74%</div>
+              <div class="kpi-meta" id="kpiSurvivalMeta">~14h tracking window</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Location Precision</div>
+              <div class="kpi-value" id="kpiAccuracy">±4.5m</div>
+              <div class="kpi-meta" id="kpiCoords">18.5204, 73.8567</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Threats Blocked</div>
+              <div class="kpi-value" id="kpiThreats">0</div>
+              <div class="kpi-meta" id="kpiThreatsMeta">0 PIN · 0 toggle · SIM OK</div>
+            </div>
+          </div>
+
+          <!-- Live Recovery Map (Leaflet Street Map + Tactical Fallback) -->
+          <div class="card map-card">
+            <div class="card-header">
+              <div>
+                <h2>Live Recovery Map</h2>
+                <p class="card-sub" id="mapLocationLabel">Shivajinagar Hub · 5G · Click map to move pin</p>
+              </div>
+              <div class="card-actions">
+                <div class="seg-toggle">
+                  <button class="seg-btn active" id="btnMapStreet">Street</button>
+                  <button class="seg-btn" id="btnMapTactical">Tactical</button>
+                </div>
+                <span class="chip" id="simMoveChip">STATIONARY</span>
+                <button class="btn-secondary btn-sm" id="btnSimMove">Simulate Theft Run</button>
+              </div>
+            </div>
+            <div class="map-viewport" id="mapViewport">
+              <div id="leafletMap"></div>
+              <canvas id="tacticalMap" class="hidden"></canvas>
+              <div class="map-hud-tl">
+                <div class="hud-row"><span class="hud-dot green"></span> GPS Stream Active</div>
+                <div class="hud-row"><span class="hud-dot blue"></span> <span id="hudGeofenceLabel">Safe Zone: 650m</span></div>
+                <div class="hud-row hidden" id="hudStealthRow"><span class="hud-dot red"></span> Fake Shutdown Stealth Ping</div>
+              </div>
+              <div class="map-hud-br">
+                <span id="hudSpeed">0 km/h</span> · <span id="hudHeading">HDG 42°</span> · <span id="hudUpdated">Live</span>
+              </div>
+            </div>
+
+            <!-- Live Geofence Radius Strip -->
+            <div class="inline-control-bar">
+              <label class="gf-check"><input type="checkbox" id="gfEnabledToggle" checked /> Safe Zone Active</label>
+              <label class="gf-slider-wrap">Radius: <strong id="gfRadiusVal">650m</strong>
+                <input type="range" id="gfRadiusSlider" min="200" max="2500" step="50" value="650" />
+              </label>
+              <span class="gf-hint">Click anywhere on the map to test live pin placement.</span>
+            </div>
+          </div>
+
+          <!-- Remote Defense Commands -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Remote Defense Commands</h2>
+                <p class="card-sub">Encrypted real-time SSE + FCM wake adapter + offline SMS fallback</p>
+              </div>
+              <span class="chip mono" id="deviceIdChip">IMEI 354982110482917</span>
+            </div>
+            <div class="command-grid">
+              <button class="cmd-btn danger" id="btnSiren">
+                <span class="cmd-icon">🚨</span>
+                <span class="cmd-text"><strong>Loud Siren</strong><small>Override silent mode</small></span>
+              </button>
+              <button class="cmd-btn warning" id="btnFakeOff">
+                <span class="cmd-icon">🕶️</span>
+                <span class="cmd-text"><strong>Fake Shutdown</strong><small>Dark screen, live GPS</small></span>
+              </button>
+              <button class="cmd-btn amber" id="btnSurvival">
+                <span class="cmd-icon">🔋</span>
+                <span class="cmd-text"><strong>Survival Mode</strong><small>Stretch battery 5x</small></span>
+              </button>
+              <button class="cmd-btn primary" id="btnLock">
+                <span class="cmd-icon">🔒</span>
+                <span class="cmd-text"><strong>Lock &amp; Shield</strong><small>Block toggles &amp; power</small></span>
+              </button>
+              <button class="cmd-btn purple" id="btnCapture">
+                <span class="cmd-icon">📸</span>
+                <span class="cmd-text"><strong>Intruder Photo</strong><small>Forensic SHA-256 stamp</small></span>
+              </button>
+              <button class="cmd-btn neutral" id="btnEvidenceQuick">
+                <span class="cmd-icon">📄</span>
+                <span class="cmd-text"><strong>Evidence Pack</strong><small>Tamper-hashed dossier</small></span>
+              </button>
+            </div>
+
+            <!-- Lost Mode Lock Banner Composer -->
+            <div class="lost-mode-box">
+              <div class="lm-title">Lost-Mode Lock Screen Message</div>
+              <div class="lm-row">
+                <input type="text" id="lostMsgInput" class="text-input" placeholder="e.g. This phone is protected. Reward for return." />
+                <input type="text" id="lostContactInput" class="text-input lm-contact" placeholder="Contact phone" value="+91-98XXXXXX10" />
+                <button class="btn-secondary btn-sm" id="btnSendLostMsg">Push to Screen</button>
+                <button class="btn-ghost btn-sm" id="btnClearLostMsg">Clear</button>
+              </div>
+            </div>
+
+            <!-- Offline SMS Fallback -->
+            <div class="sms-bar">
+              <div class="sms-label">Offline SMS Fallback:</div>
+              <div class="sms-pills">
+                <button class="sms-pill" data-sms="LOC">AEGIS#LOC</button>
+                <button class="sms-pill" data-sms="SIREN">AEGIS#SIREN</button>
+                <button class="sms-pill" data-sms="FAKEOFF">AEGIS#FAKEOFF</button>
+                <button class="sms-pill" data-sms="SURVIVE">AEGIS#SURVIVE</button>
+              </div>
+              <span class="sms-status mono" id="smsLastStatus">READY</span>
+            </div>
+          </div>
+
+          <!-- Compact Live Feed -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Live Security Stream</h2>
+                <p class="card-sub">Every unauthorized action on the phone appears here immediately</p>
+              </div>
+              <button class="btn-ghost btn-sm" id="btnViewAllEvents">View Full Log →</button>
+            </div>
+            <div class="event-list compact" id="compactEventList"></div>
+          </div>
+        </section>
+
+        <!-- Right Interactive Android Phone Simulator -->
+        <aside class="simulator-col">
+          <div class="sim-header">
+            <div>
+              <h3 id="simDeviceName">Pixel 9 Pro (Personal)</h3>
+              <p>Try stealing it! Press PWR, pull Quick Settings, or enter a wrong PIN.</p>
+            </div>
+            <span class="owner-pin-tag mono">PIN: 1234</span>
+          </div>
+
+          <div class="phone-stage">
+            <div class="phone-device-wrap">
+              <button class="hw-btn hw-power" id="hwPowerBtn" title="Press Hardware Power Button">PWR</button>
+              <div class="hw-btn hw-vol-up"></div>
+              <div class="hw-btn hw-vol-dn"></div>
+
+              <div class="phone-frame" id="phoneFrame">
+                <div class="phone-notch"><span class="camera-dot"></span></div>
+
+                <div class="phone-statusbar">
+                  <span id="phoneClock">16:50</span>
+                  <div class="phone-status-icons">
+                    <span id="phoneSimBadge">5G</span>
+                    <span id="phoneGpsBadge" title="GPS Active">⌖</span>
+                    <span id="phoneBatBadge">74%</span>
+                  </div>
+                </div>
+
+                <button class="qs-handle" id="qsToggleBtn" title="Pull down Quick Settings">
+                  <span class="qs-bar"></span>
+                </button>
+
+                <!-- Quick Settings Panel -->
+                <div class="qs-panel hidden" id="qsPanel">
+                  <div class="qs-panel-head">
+                    <span>Quick Settings</span>
+                    <button class="qs-close" id="qsCloseBtn">Close</button>
+                  </div>
+                  <div class="qs-grid">
+                    <button class="qs-tile" data-control="Airplane Mode"><span>✈️</span><strong>Airplane</strong><small>Protected</small></button>
+                    <button class="qs-tile" data-control="Mute / Silent Mode"><span>🔇</span><strong>Silent</strong><small>Overridden</small></button>
+                    <button class="qs-tile" data-control="Mobile Data"><span>📶</span><strong>Data</strong><small>Locked</small></button>
+                    <button class="qs-tile" data-control="GPS Location"><span>📍</span><strong>Location</strong><small>Locked</small></button>
+                  </div>
+                  <p class="qs-hint">Tap any toggle to simulate a thief trying to go dark.</p>
+                </div>
+
+                <!-- Lock Screen -->
+                <div class="phone-screen lock-screen" id="screenLock">
+                  <div class="lock-top">
+                    <div class="lock-shield-badge">🛡️ AegisLock Protected</div>
+                    <div class="lock-big-time" id="lockBigTime">16:50</div>
+                    <div class="lock-date" id="lockDate">Sunday, 27 Dec</div>
+                    <div class="lost-banner-phone hidden" id="phoneLostBanner">
+                      <strong id="phoneLostText"></strong>
+                      <small id="phoneLostContact"></small>
+                    </div>
+                  </div>
+
+                  <div class="pin-box">
+                    <div class="pin-prompt" id="pinPrompt">Enter Owner PIN (try wrong PIN too)</div>
+                    <div class="pin-dots" id="pinDots"><span></span><span></span><span></span><span></span></div>
+                    <div class="keypad" id="pinKeypad">
+                      <button data-key="1">1</button><button data-key="2">2</button><button data-key="3">3</button>
+                      <button data-key="4">4</button><button data-key="5">5</button><button data-key="6">6</button>
+                      <button data-key="7">7</button><button data-key="8">8</button><button data-key="9">9</button>
+                      <button data-key="C" class="key-muted">CLR</button><button data-key="0">0</button><button data-key="OK" class="key-ok">OK</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Unlocked App Screen -->
+                <div class="phone-screen app-screen hidden" id="screenApp">
+                  <div class="android-app-header">
+                    <div>
+                      <div class="aa-title">AegisLock Shield</div>
+                      <div class="aa-sub">Device Protected · Live API Sync</div>
+                    </div>
+                    <button class="aa-lock-btn" id="phoneLockAgainBtn">Lock</button>
+                  </div>
+                  <div class="aa-status-card">
+                    <div class="aa-ring">✓</div>
+                    <div>
+                      <strong>Anti-Theft Active</strong>
+                      <div class="aa-small" id="simTierLabel">All shields online</div>
+                    </div>
+                  </div>
+                  <div class="aa-toggles">
+                    <label class="aa-toggle"><span>Block Power Menu (Fake Off)</span><input type="checkbox" id="simTogglePower" checked /></label>
+                    <label class="aa-toggle"><span>Block Quick Settings</span><input type="checkbox" id="simToggleQS" checked /></label>
+                    <label class="aa-toggle"><span>Override Silent on Siren</span><input type="checkbox" id="simToggleSilent" checked /></label>
+                    <label class="aa-toggle"><span>Survival Battery Mode</span><input type="checkbox" id="simToggleSurvival" /></label>
+                  </div>
+                  <div class="aa-footer mono" id="simPairingFooter">PAIR: AEGIS-0000</div>
+                </div>
+
+                <!-- Power Menu -->
+                <div class="power-menu hidden" id="powerMenuOverlay">
+                  <div class="pm-card">
+                    <div class="pm-tag">Android Power Menu</div>
+                    <button class="pm-btn pm-off" id="pmPowerOffBtn">⏻ Power Off</button>
+                    <button class="pm-btn" id="pmRestartBtn">↻ Restart</button>
+                    <button class="pm-btn" id="pmCancelBtn">Cancel</button>
+                  </div>
+                </div>
+
+                <!-- Fake Shutdown -->
+                <div class="fake-shutdown hidden" id="fakeShutdownOverlay">
+                  <div class="fs-anim" id="fsAnim">
+                    <div class="fs-spinner"></div>
+                    <div>Shutting down...</div>
+                  </div>
+                  <div class="fs-dark hidden" id="fsDark">
+                    <button class="fs-wake-hotspot" id="fsWakeBtn" title="Click to wake Owner PIN"></button>
+                    <div class="fs-owner-watermark">Thief sees a dead black screen.<br/><span>(Click anywhere to wake Owner PIN)</span></div>
+                  </div>
+                </div>
+
+                <!-- Siren Takeover -->
+                <div class="siren-overlay hidden" id="sirenOverlay">
+                  <div class="siren-ring">🚨</div>
+                  <h3>EMERGENCY SIREN</h3>
+                  <p>Volume forced to 100%<br/>Silent mode overridden</p>
+                  <div class="siren-meta mono">GPS STREAMING TO OWNER</div>
+                  <button class="siren-stop-btn" id="sirenStopPhoneBtn">Enter PIN (1234) to Stop</button>
+                </div>
+
+                <div class="phone-toast hidden" id="phoneToast"></div>
+              </div>
+            </div>
+
+            <div class="stealth-badge hidden" id="stealthExternalBadge">
+              <span class="pulse-red"></span> FAKE SHUTDOWN ACTIVE · GPS STILL TRACKING
+            </div>
+          </div>
+
+          <div class="sim-controls">
+            <button class="sim-ctl-btn" id="ctlPower">⏻ Press Power</button>
+            <button class="sim-ctl-btn" id="ctlQS">☰ Quick Settings</button>
+            <button class="sim-ctl-btn" id="ctlSimSwap">💳 Eject / Insert SIM</button>
+            <button class="sim-ctl-btn" id="ctlLowBat">🪫 Drop Battery 5%</button>
+            <button class="sim-ctl-btn" id="ctlReset">↺ Reset Device Demo</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- TAB 2: TIMELINE & CAMERA -->
+    <main class="view" id="view-timeline">
+      <div class="two-col-wide">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Chronological Security Audit Log</h2>
+              <p class="card-sub">Tamper-evident record of every alert, theft attempt, and remote command</p>
+            </div>
+            <select id="eventFilter" class="select-input">
+              <option value="ALL">All Events</option>
+              <option value="critical">Critical Only</option>
+              <option value="warning">Warnings</option>
+              <option value="info">Info / Commands</option>
+            </select>
+          </div>
+          <div class="event-list" id="fullEventList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Silent Forensic Captures</h2>
+              <p class="card-sub">Timestamped front-camera frames with GPS watermark &amp; SHA-256 stamp</p>
+            </div>
+            <button class="btn-secondary btn-sm" id="btnCaptureTab">+ Capture Now</button>
+          </div>
+          <div class="snap-grid" id="snapshotGrid"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 3: POLICE EVIDENCE PACK -->
+    <main class="view" id="view-evidence">
+      <div class="card evidence-sheet" id="evidenceSheet">
+        <div class="ev-top">
+          <div>
+            <div class="ev-kicker">AEGISLOCK OFFICIAL INCIDENT DOSSIER</div>
+            <h2 id="evCaseId">AEGIS-CASE-PENDING</h2>
+            <p class="card-sub" id="evGenerated">Generated live from device telemetry</p>
+          </div>
+          <div class="ev-actions no-print">
+            <button class="btn-secondary btn-sm" id="btnCopyShareLink">Copy Live Tracking Link</button>
+            <button class="btn-ghost btn-sm" id="btnDownloadJson">Download JSON</button>
+            <button class="btn-primary btn-sm" id="btnPrintEvidence">Print / Save PDF</button>
+          </div>
+        </div>
+
+        <div class="hash-bar mono" id="evIntegrityBar">
+          SHA-256 CHAIN-OF-CUSTODY HASH: <strong id="evHashValue">CALCULATING...</strong>
+        </div>
+
+        <div class="ev-meta-grid" id="evMetaGrid"></div>
+
+        <h3 class="ev-section-title">Recorded GPS Breadcrumb Trail</h3>
+        <table class="data-table" id="evTrailTable">
+          <thead><tr><th>#</th><th>Timestamp</th><th>Coordinates</th><th>Accuracy</th><th>Speed</th><th>Landmark / Note</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <h3 class="ev-section-title">Key Security Events</h3>
+        <table class="data-table" id="evEventsTable">
+          <thead><tr><th>Severity</th><th>Timestamp</th><th>Event</th><th>Details</th></tr></thead>
+          <tbody></tbody>
+        </table>
+
+        <div class="ev-footer-note">
+          <strong>Legal &amp; Chain-of-Custody Notice:</strong> Generated with explicit owner authorization. The SHA-256 integrity hash above cryptographically fingerprints the trail, event log, and intruder capture IDs so law enforcement and insurers can verify tampering has not occurred.
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 4: OEM, STRATEGY & ACQUISITION PITCH -->
+    <main class="view" id="view-oem">
+      <div class="card pitch-hero" style="margin-bottom:16px;">
+        <div class="ev-top" style="border:0; padding-bottom:0;">
+          <div>
+            <div class="ev-kicker">ACQUISITION &amp; LICENSING STRATEGY</div>
+            <h2>Why Phone Makers, Insurers &amp; EMI Lenders Buy AegisLock</h2>
+            <p class="card-sub" style="max-width:780px; margin-top:6px;">
+              Built-in tools like Find My Device help <em>after</em> a phone is lost—AegisLock reduces theft loss directly through <strong>Fake Shutdown deception</strong>, <strong>Survival Battery rationing</strong>, <strong>offline SMS fallback</strong>, and <strong>one-click tamper-hashed Police Evidence Packs</strong>.
+            </p>
+          </div>
+          <button class="btn-primary btn-sm no-print" id="btnPrintPitch">Print Executive Brief</button>
+        </div>
+        <div class="pitch-pillars">
+          <div class="pillar-card">
+            <span class="pillar-num">01</span>
+            <strong>Consumer Wedge</strong>
+            <p>Android app + zero-install web recovery portal. Freemium $3/mo drives adoption &amp; proven recovery data.</p>
+          </div>
+          <div class="pillar-card">
+            <span class="pillar-num">02</span>
+            <strong>B2B / Insurer / EMI Revenue</strong>
+            <p>Device-Owner (MDM) tier locks Recovery-Mode reset for financed phones and insurance risk pools.</p>
+          </div>
+          <div class="pillar-card">
+            <span class="pillar-num">03</span>
+            <strong>OEM Firmware SDK Exit</strong>
+            <p>Pre-install license adding bootloader power-button auth, eSIM persistence &amp; powered-off BLE beacon.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col-wide">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Tiered Technical Capability Matrix</h2>
+              <p class="card-sub">Play Store vs. Device Owner (MDM) vs. OEM Firmware SDK</p>
+            </div>
+          </div>
+          <table class="data-table">
+            <thead><tr><th>Capability</th><th>Play Store App</th><th>Device Owner / MDM</th><th>OEM Firmware SDK</th></tr></thead>
+            <tbody>
+              <tr><td>Live GPS + Web Tracking Portal</td><td class="c-ok">Supported</td><td class="c-ok">Supported</td><td class="c-ok">Supported</td></tr>
+              <tr><td>Fake Shutdown Trap (Screen Dark)</td><td class="c-warn">Overlay Workaround</td><td class="c-ok">Hardened</td><td class="c-ok">Native OS</td></tr>
+              <tr><td>Block Quick Settings / Airplane</td><td class="c-warn">Accessibility*</td><td class="c-ok">Policy API</td><td class="c-ok">Native OS</td></tr>
+              <tr><td>Override Silent Mode Siren</td><td class="c-ok">STREAM_ALARM</td><td class="c-ok">Supported</td><td class="c-ok">Hardware Amp</td></tr>
+              <tr><td>Lost Mode Message &amp; Boot Guard</td><td class="c-ok">Supported</td><td class="c-ok">Supported</td><td class="c-ok">Pre-Boot Lock</td></tr>
+              <tr><td>SIM Swap Detection &amp; SMS Fallback</td><td class="c-ok">Supported</td><td class="c-ok">Supported</td><td class="c-ok">eSIM Lock</td></tr>
+              <tr><td>Block Hardware Force-Restart</td><td class="c-no">Impossible</td><td class="c-no">Impossible</td><td class="c-ok">Bootloader Auth</td></tr>
+              <tr><td>Block Recovery-Mode Factory Reset</td><td class="c-no">FRP Only</td><td class="c-ok">Policy Lock</td><td class="c-ok">Kernel Protected</td></tr>
+              <tr><td>Find While Completely Powered Off</td><td class="c-no">Impossible</td><td class="c-no">Impossible</td><td class="c-ok">BLE Beacon SoC</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Revenue &amp; OEM Valuation Simulator</h2>
+              <p class="card-sub">Adjust adoption &amp; licensing assumptions (USD)</p>
+            </div>
+          </div>
+          <div class="calc-group">
+            <label>Active Consumer Installs: <strong id="calcUsersVal">50,000</strong><input type="range" id="calcUsers" min="5000" max="1000000" step="5000" value="50000" /></label>
+            <label>Paid Subscription Conversion: <strong id="calcConvVal">6%</strong><input type="range" id="calcConv" min="1" max="20" step="1" value="6" /></label>
+            <label>Monthly Price (USD): <strong id="calcPriceVal">$3.00</strong><input type="range" id="calcPrice" min="1" max="10" step="0.5" value="3" /></label>
+            <label>B2B / Insurer / OEM Seats: <strong id="calcB2bVal">25,000</strong><input type="range" id="calcB2b" min="0" max="500000" step="5000" value="25000" /></label>
+          </div>
+          <div class="calc-results">
+            <div class="calc-kpi"><span>Consumer MRR</span><strong id="outConsMrr">$9,000</strong></div>
+            <div class="calc-kpi"><span>B2B / OEM MRR ($0.45/seat)</span><strong id="outB2bMrr">$11,250</strong></div>
+            <div class="calc-kpi highlight"><span>Total ARR</span><strong id="outArr">$243,000</strong></div>
+            <div class="calc-kpi highlight"><span>Est. Acquisition (6–9x ARR)</span><strong id="outVal">$1.46M – $2.19M</strong></div>
+          </div>
+          <h3 class="ev-section-title" style="margin-top:16px;">Production API Contract</h3>
+          <pre class="code-box mono">POST /api/auth/login                  # Salted SHA-256 session auth
+GET  /api/devices                     # Multi-device fleet list
+POST /api/devices                     # Pair new device (+ code)
+GET  /api/stream                      # Real-time SSE telemetry bus
+POST /api/devices/:id/commands        # SIREN, FAKEOFF, LOST_MODE...
+GET  /api/devices/:id/evidence        # SHA-256 hashed dossier JSON</pre>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Pair New Device Modal -->
+  <div class="modal-backdrop hidden" id="pairModal">
+    <div class="modal-card">
+      <div class="card-header" style="margin-bottom:10px;">
+        <div>
+          <h2>Pair New Android Device</h2>
+          <p class="card-sub">Adds a device to your live fleet &amp; generates an enrollment pairing code</p>
+        </div>
+        <button class="btn-ghost btn-sm" id="btnClosePairModal">✕</button>
+      </div>
+      <div class="modal-form">
+        <label>Device Name
+          <input type="text" id="pairName" class="text-input" placeholder="e.g. OnePlus 13 (Family)" value="OnePlus 13 (Family)" />
+        </label>
+        <label>Model / OS
+          <input type="text" id="pairModel" class="text-input" placeholder="Android 15 · Flagship" value="Android 15 · OxygenOS" />
+        </label>
+        <label>Enrollment Tier
+          <select id="pairTier" class="select-input" style="padding:9px 10px;">
+            <option value="play_store_plus">Consumer App (Play Store Plus)</option>
+            <option value="device_owner_mdm">Device Owner / MDM (EMI / Insurer)</option>
+            <option value="oem_firmware_sdk">OEM Firmware SDK (Pre-Installed)</option>
+          </select>
+        </label>
+        <button class="btn-primary" id="btnConfirmPair" style="width:100%; margin-top:6px;">Generate Pairing Code &amp; Add Device</button>
+      </div>
+      <div class="pair-result hidden" id="pairResult">
+        <div class="pr-label">Pairing Code Ready — Enter inside AegisLock Android App:</div>
+        <div class="pr-code mono" id="pairCodeValue">AEGIS-XXXX-XXXX</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>
